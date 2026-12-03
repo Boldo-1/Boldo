@@ -1205,6 +1205,8 @@
   <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0182d;border:2px solid #ffffff;box-shadow:0 0 0 1px rgba(0,0,0,.18);margin:0 5px 0 10px;vertical-align:-1px;"></span><b>Plan de Quema</b><br/>
   Pasa el mouse para ver el nombre del predio o pincha el punto para abrir la ficha completa del aviso.
 </div>
+<div class="small" style="margin-top:8px;color:#e7bf6e">▣ Roles prediales 2023: pincha una quema para consultar y destacar su polígono.</div>
+<div id="rolesLocalWrap" hidden style="margin-top:6px"><label for="rolesLocalDirectory">Roles en modo local: selecciona carpeta datos/roles</label><input id="rolesLocalDirectory" type="file" webkitdirectory multiple/><div class="small" id="rolesLocalStatus"></div></div>
 <label for="supportFile2">Capa de apoyo 2 (opcional)</label>
 <input accept=".kmz,.kml" id="supportFile2" type="file"/>
 <label for="supportFile3">Capa de apoyo 3 (opcional)</label>
@@ -3149,6 +3151,71 @@
     </div>`;
   }
 
+  // V8 — consulta predial SAQ: índice espacial por celdas de 0,2 grados.
+  // Solo descarga la celda que contiene el punto; geometrías completas, sin simplificar.
+  const rolesBase='datos/roles/';
+  const rolesPane=map.createPane('boldoRolesPane'); rolesPane.style.zIndex='460'; rolesPane.style.pointerEvents='none';
+  const rolesHighlight=L.geoJSON(null,{pane:'boldoRolesPane',interactive:false,style:()=>({color:'#ffcb33',weight:3,opacity:1,fillColor:'#ffce33',fillOpacity:.20,dashArray:null})}).addTo(map);
+  let rolesManifestPromise=null, rolesRequestId=0, rolesActive=null, rolesLocalFiles=null;
+  const rolesCache=new Map();
+  function rolesClear(){rolesRequestId++;rolesActive=null;rolesHighlight.clearLayers();}
+  async function rolesRead(name){
+    if(rolesLocalFiles){const f=rolesLocalFiles.get(name);if(!f)throw Error('Falta '+name+' en la carpeta local.');return await f.arrayBuffer();}
+    if(location.protocol==='file:')throw Error('Selecciona la carpeta datos/roles en Capas de apoyo o utiliza GitHub Pages.');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+    try{const r=await fetch(new URL(rolesBase+name,document.baseURI),{signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status+' al cargar '+name);return await r.arrayBuffer();}finally{clearTimeout(timer);}
+  }
+  function rolesManifest(){
+    if(!rolesManifestPromise)rolesManifestPromise=rolesRead('manifest.json').then(a=>{const m=JSON.parse(new TextDecoder().decode(a));if(m.version!==1||m.grid!==5||!m.tiles)throw Error('Índice predial incompatible.');return m;}).catch(e=>{rolesManifestPromise=null;throw e;});
+    return rolesManifestPromise;
+  }
+  async function rolesTile(key,meta){
+    if(rolesCache.has(key)){const p=rolesCache.get(key);rolesCache.delete(key);rolesCache.set(key,p);return p;}
+    const promise=(async()=>{const bytes=await rolesRead(key+'.zip');if(bytes.byteLength!==meta.bytes)throw Error('Archivo de roles incompleto.');const zip=await JSZip.loadAsync(bytes,{checkCRC32:true});const file=zip.file('roles.jsonl');if(!file)throw Error('Bloque predial inválido.');const rows=(await file.async('string')).split('\n').filter(Boolean).map(JSON.parse);if(rows.length!==meta.count)throw Error('Cantidad de registros prediales inconsistente.');return rows;})();
+    rolesCache.set(key,promise);while(rolesCache.size>4)rolesCache.delete(rolesCache.keys().next().value);
+    try{return await promise;}catch(e){if(rolesCache.get(key)===promise)rolesCache.delete(key);throw e;}
+  }
+  function rolesGeometry(r){return {type:'MultiPolygon',coordinates:r[6]};}
+  function rolesHits(rows,p){return rows.filter(r=>p[0]>=r[4][0]&&p[0]<=r[4][2]&&p[1]>=r[4][1]&&p[1]<=r[4][3]&&territoryInside(p,rolesGeometry(r)));}
+  async function rolesFind(p){const m=await rolesManifest();const key=`${Math.floor(p[0]*m.grid)}_${Math.floor(p[1]*m.grid)}`;const meta=m.tiles[key];return meta?rolesHits(await rolesTile(key,meta),p):[];}
+  const rolesNorm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+  const rolesNormRol=s=>rolesNorm(s).replace(/[–—−]/g,'-').replace(/\s/g,'').replace(/^(\d+)-(\d+)$/,(_,a,b)=>`${Number(a)}-${Number(b)}`);
+  function rolesChoose(hits,feature){
+    const fields=burnNoticeFields(feature),said=burnFieldValue(fields,['Rol_predio'],''),com=burnFieldValue(fields,['Comuna'],'');
+    const exact=hits.filter(r=>rolesNormRol(r[1])===rolesNormRol(said)&&rolesNorm(r[2])===rolesNorm(com)&&said&&com);
+    return {selected:exact.length===1?exact:hits,said,com,ambiguous:hits.length>1&&exact.length!==1,matched:exact.length===1,total:hits.length};
+  }
+  const rolesArea=n=>Number(n).toLocaleString('es-CL',{minimumFractionDigits:2,maximumFractionDigits:2});
+  function rolesBlock(){return '<div data-roles-panel style="margin:9px 0;padding:10px;border:1px solid #e2b23b;border-left:4px solid #d6a51c;background:#fffbeb;border-radius:9px;color:#172033"><b style="font-size:11px;letter-spacing:.3px">▣ IDENTIFICACIÓN PREDIAL · ROLES 2023</b><div data-roles-body style="margin-top:5px;font-size:11px;line-height:1.45">Consultando coordenadas de la quema…</div></div>';}
+  function rolesRenderResult(body,info,feature,latlng){
+    const esc=escapeSupportHtml, rows=info.selected;
+    if(!rows.length){body.innerHTML='<b>No se encontró un rol que contenga las coordenadas.</b><br>No se asignará un predio por cercanía. Fuente: capa de roles entregada, 2023.';return;}
+    rolesHighlight.addData({type:'FeatureCollection',features:rows.map(r=>({type:'Feature',geometry:rolesGeometry(r),properties:{rol:r[1]}}))});
+    let note=info.ambiguous?`⚠ ${info.total} registros coinciden espacialmente. Se destacan todos; no se asigna un rol único.`:info.matched?`✓ Coincide con el rol y comuna informados en SAQ.${info.total>1?' Existen además otros registros superpuestos.':''}`:`✓ Punto dentro del polígono. ${info.said&&rolesNormRol(info.said)!==rolesNormRol(rows[0][1])?'⚠ El rol espacial difiere del informado en SAQ. Verificar.':'Verificar vigencia catastral.'}`;
+    const items=rows.map(r=>`<div style="padding:6px 0;border-bottom:1px solid #ecd9a4"><b style="font-size:15px;color:#805b08">ROL ${esc(r[1]||'SIN IDENTIFICADOR')}</b><br>${esc(r[2]||'Comuna no informada')} · CUT ${esc(r[3]||'—')}<br>Superficie cartográfica aprox.: <b>${rolesArea(r[5])} ha</b></div>`).join('');
+    body.innerHTML=`${items}<div style="margin-top:6px">${esc(note)}</div><div style="display:flex;gap:5px;margin-top:8px;flex-wrap:wrap"><button type="button" data-roles-fit style="font-size:10px;padding:6px 9px;background:#334155;color:white;border:0;border-radius:5px;cursor:pointer">⌖ Centrar rol</button><button type="button" data-roles-export style="font-size:10px;padding:6px 9px;background:#805b08;color:white;border:0;border-radius:5px;cursor:pointer">⬇ KMZ rol y quema</button></div>`;
+    body.querySelector('[data-roles-fit]').addEventListener('click',()=>{const b=rolesHighlight.getBounds();if(b.isValid())map.fitBounds(b,{padding:[35,35],maxZoom:17});});
+    body.querySelector('[data-roles-export]').addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;try{await rolesExport(rows,feature,latlng);}catch(err){alert('No se pudo exportar: '+err.message);}finally{b.disabled=false;}});
+  }
+  async function rolesOpen(marker,feature,latlng){
+    rolesClear();rolesActive=marker;const request=rolesRequestId;const popup=marker.getPopup();const body=popup?.getElement()?.querySelector('[data-roles-body]');if(!body)return;
+    body.textContent='Consultando coordenadas de la quema…';
+    try{const hits=await rolesFind([latlng.lng,latlng.lat]);if(request!==rolesRequestId||rolesActive!==marker)return;rolesRenderResult(body,rolesChoose(hits,feature),feature,latlng);}
+    catch(err){if(request!==rolesRequestId||rolesActive!==marker)return;body.textContent='⚠ Consulta predial no disponible. '+err.message;const retry=document.createElement('button');retry.type='button';retry.textContent='Reintentar';retry.style.cssText='display:block;margin-top:5px;padding:4px 8px;cursor:pointer';retry.addEventListener('click',()=>rolesOpen(marker,feature,latlng));body.appendChild(retry);}
+  }
+  async function rolesExport(rows,feature,latlng){
+    const e=burnKmzXmlEscape;const ring=r=>`<LinearRing><coordinates>${r.map(p=>p[0]+','+p[1]+',0').join(' ')}</coordinates></LinearRing>`;
+    const polygon=p=>`<Polygon><tessellate>1</tessellate><outerBoundaryIs>${ring(p[0])}</outerBoundaryIs>${p.slice(1).map(r=>`<innerBoundaryIs>${ring(r)}</innerBoundaryIs>`).join('')}</Polygon>`;
+    const marks=rows.map(r=>`<Placemark><name>ROL ${e(r[1])} · ${e(r[2])}</name><styleUrl>#rolSeleccionado</styleUrl><ExtendedData><Data name="ROL"><value>${e(r[1])}</value></Data><Data name="CUT"><value>${e(r[3])}</value></Data><Data name="Comuna"><value>${e(r[2])}</value></Data><Data name="Superficie cartográfica ha"><value>${r[5]}</value></Data></ExtendedData><MultiGeometry>${r[6].map(polygon).join('')}</MultiGeometry></Placemark>`).join('');
+    const point={...feature,geometry:{type:'Point',coordinates:[latlng.lng,latlng.lat]}};
+    let kml=buildBurnKmzKml({type:'FeatureCollection',features:[point]},'Rol y quema · BOLDO–KIÑE');
+    kml=kml.replace('</Document></kml>',`<Style id="rolSeleccionado"><LineStyle><color>ff33cbff</color><width>3</width></LineStyle><PolyStyle><color>3333cbff</color></PolyStyle><LabelStyle><scale>0</scale></LabelStyle></Style><Folder><name>Roles seleccionados</name>${marks}</Folder></Document></kml>`);
+    const zip=new JSZip();zip.file('doc.kml',kml);zip.file('files/plan_quema.png',burnKmzDataUriToBytes(BURN_KMZ_ICON_PLAN_B64));zip.file('files/aviso_quema_simple.png',burnKmzDataUriToBytes(BURN_KMZ_ICON_SIMPLE_B64));zip.file('files/quema_avisada.png',burnKmzDataUriToBytes(BURN_KMZ_ICON_OTHER_B64));
+    const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.google-earth.kmz'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='ROL_Y_QUEMA_'+String(rows[0][1]||'SAQ').replace(/[^a-zA-Z0-9_-]/g,'_')+'.kmz';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);
+  }
+  const rolesDir=document.getElementById('rolesLocalDirectory');
+  if(rolesDir){if(location.protocol==='file:')document.getElementById('rolesLocalWrap').hidden=false;rolesDir.addEventListener('change',()=>{rolesLocalFiles=new Map(Array.from(rolesDir.files).map(f=>[f.name,f]));rolesManifestPromise=null;rolesCache.clear();rolesClear();map.closePopup();document.getElementById('rolesLocalStatus').textContent=rolesLocalFiles.has('manifest.json')?'Carpeta de roles seleccionada.':'No se encontró manifest.json; selecciona datos/roles.';});}
+
   function burnNoticePopupHtml(feature, label, latlng = null) {
     const fields = burnNoticeFields(feature);
     const typeInfo = burnNoticeTypeInfo(feature, fields);
@@ -3228,6 +3295,7 @@
           <div><div style="font-size:8px;color:#64748b;font-weight:900;text-transform:uppercase;">Horario</div><div style="font-size:10px;font-weight:850;margin-top:2px;">${escapeSupportHtml(hInicio)} – ${escapeSupportHtml(hFin)}</div></div>
         </div>
 
+        ${rolesBlock()}
         ${burnSection('Identificación', '▣', ident)}
         ${burnSection('Ubicación', '📍', ubic)}
         ${burnSection('Quema autorizada', '🔥', quema)}
@@ -3450,6 +3518,7 @@
   }
 
   async function loadBurnNoticeLayer(file, targetLayer) {
+    rolesClear();
     if (!file) {
       currentBurnNoticeGeoJson = null;
       currentBurnNoticeSourceName = '';
@@ -3479,6 +3548,8 @@
         });
         marker.bindTooltip(`${typeInfo.key === 'simple' ? '🟡' : '🔴'} ${label}`, { direction:'top', sticky:true, opacity:1, className:'burn-notice-tooltip' });
         marker.bindPopup(burnNoticePopupHtml(feature, label, latlng), { maxWidth:480, minWidth:380, maxHeight:590, className:'burn-notice-popup' });
+        marker.on('popupopen',()=>rolesOpen(marker,feature,latlng));
+        marker.on('popupclose remove',()=>{if(rolesActive===marker)rolesClear();});
         return marker;
       }
     }).addTo(targetLayer);
