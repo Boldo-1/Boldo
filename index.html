@@ -1577,7 +1577,7 @@
     return rows;
   }
   function territoryHtml(t){return `<div class="op-section boldo-territory"><div class="op-section-title"><span class="ico">⚠</span>Condiciones territoriales de atención especial</div>${territoryRows(t).map(r=>`<div class="boldo-territory-row ${r.tone}"><b>${territoryEsc(r.title)}</b><span>${territoryEsc(r.body)}</span></div>`).join('')}<small>Antecedentes para la decisión de despacho. No sustituyen protocolos CONAF.</small></div>`;}
-  function territoryWhatsapp(t){return `⚠️ *CONDICIONES TERRITORIALES DE ATENCIÓN ESPECIAL*\n\n${territoryRows(t).map(r=>`• *${r.title}*\n  ${r.body}`).join('\n')}\n\nConsiderar en la decisión de despacho según protocolos CONAF.`;}
+  function territoryWhatsapp(t){return `⚠️ *CONDICIONES TERRITORIALES DE ATENCIÓN ESPECIAL*\n\n${territoryRows(t).map(r=>`• *${r.title}*${r.body && r.body !== 'Fuente: capa oficial de interfaz CONAF Araucanía 2024 incorporada.' ? '\n  '+r.body : ''}`).join('\n')}`;}
 
   const layersControl = L.control.layers(
     { 'Normal': osm, 'Satélite': sat, 'Topográfico': topo },
@@ -1845,7 +1845,7 @@
   };
 
   window.boldoCopyWhatsapp = function(button) {
-    const text = String(window.__boldoWhatsappText || '');
+    const text = String(window.__boldoWhatsappText || '').split('\n').filter(line => !['Fuente: capa oficial de interfaz CONAF Araucanía 2024 incorporada.','Considerar en la decisión de despacho según protocolos CONAF.'].includes(line.trim())).join('\n').trimEnd();
     const normalLabel = '📲 Copiar para WhatsApp';
     if (!text.trim()) {
       if (button) {
