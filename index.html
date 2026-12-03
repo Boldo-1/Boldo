@@ -3343,15 +3343,16 @@
     return bytes;
   }
 
+  let burnKmzExportBusy = false;
   function syncBurnKmzDownloadButton() {
     const count = currentBurnNoticeGeoJson?.features?.length || 0;
-    if (!downloadBurnKmzBtn) return;
+    if (!downloadBurnKmzBtn || burnKmzExportBusy) return;
     downloadBurnKmzBtn.disabled = !count;
     downloadBurnKmzBtn.style.opacity = count ? '1' : '.55';
     downloadBurnKmzBtn.style.cursor = count ? 'pointer' : 'not-allowed';
     if (downloadBurnKmzHint) {
       downloadBurnKmzHint.textContent = count
-        ? `Listo para exportar ${count} puntos con iconos, borde blanco y ficha operativa.`
+        ? `Listo para exportar ${count} puntos y los polígonos de sus roles prediales.`
         : 'Carga la nube para habilitar la descarga con formato BOLDO–KIÑE.';
     }
   }
@@ -3443,15 +3444,68 @@
     return burnNoticeFields(feature).map(({key,value}) => `<Data name="${burnKmzXmlEscape(key)}"><value>${burnKmzXmlEscape(value)}</value></Data>`).join('');
   }
 
-  function buildBurnKmzKml(geojson, documentName) {
+  // Exportación masiva: reutiliza la misma consulta predial de las fichas SAQ.
+  const burnExportRoleStyle = '<Style id="rolExportado"><LineStyle><color>ff33cbff</color><width>3</width></LineStyle><PolyStyle><color>3333cbff</color></PolyStyle><LabelStyle><scale>0</scale></LabelStyle></Style>';
+  function burnExportRoleId(r){return String(r[0]);}
+  function burnExportNotice(f,i){const fields=burnNoticeFields(f);return burnFieldValue(fields,['N°_Aviso','Nº_Aviso'],supportFeatureLabel(f,`Quema ${i+1}`));}
+  function burnExportRoleNote(info){
+    if(!info.selected.length)return 'Sin rol coincidente por coordenadas';
+    if(info.ambiguous)return 'Múltiples roles coincidentes: verificar';
+    if(info.matched)return 'Coincide con rol y comuna informados en SAQ';
+    if(info.said&&rolesNormRol(info.said)!==rolesNormRol(info.selected[0][1]))return 'Rol espacial diferente al informado en SAQ: verificar';
+    return 'Punto dentro del polígono; verificar vigencia catastral';
+  }
+  function burnExportRoleData(info){
+    const e=burnKmzXmlEscape, rows=info.selected;
+    return [['Cruce predial',burnExportRoleNote(info)],['Roles espaciales',rows.map(r=>`${r[1]} · ${r[2]} · CUT ${r[3]}`).join('; ')||'Sin coincidencia'],['ID registros prediales',rows.map(burnExportRoleId).join('; ')],['Fuente predial','Roles 2023']].map(([k,v])=>`<Data name="${e(k)}"><value>${e(v)}</value></Data>`).join('');
+  }
+  function burnExportRoleDescription(info){
+    const e=escapeSupportHtml;
+    return `<div style="margin:8px;padding:9px;border:1px solid #d6a51c;background:#fffbeb;color:#172033"><b>IDENTIFICACIÓN PREDIAL · ROLES 2023</b><br>${e(burnExportRoleNote(info))}${info.selected.map(r=>`<br><b>ROL ${e(r[1])}</b> · ${e(r[2])} · ${e(rolesArea(r[5]))} ha`).join('')}</div>`;
+  }
+  function burnExportRoleFolder(records){
+    const e=burnKmzXmlEscape;
+    const ring=r=>`<LinearRing><coordinates>${r.map(p=>p[0]+','+p[1]+',0').join(' ')}</coordinates></LinearRing>`;
+    const polygon=p=>`<Polygon><tessellate>1</tessellate><outerBoundaryIs>${ring(p[0])}</outerBoundaryIs>${p.slice(1).map(r=>`<innerBoundaryIs>${ring(r)}</innerBoundaryIs>`).join('')}</Polygon>`;
+    const marks=[...records.values()].map(({row:r,notices})=>{
+      const list=[...notices].join('; ');
+      const fields=[['ROL',r[1]],['Comuna',r[2]],['CUT',r[3]],['Superficie cartográfica ha',r[5]],['ID registro predial',burnExportRoleId(r)],['Avisos SAQ asociados',list],['Fuente','Roles 2023']];
+      return `<Placemark><name>ROL ${e(r[1])} · ${e(r[2])}</name><styleUrl>#rolExportado</styleUrl><description><![CDATA[${burnKmzCdata(`<b>ROL ${escapeSupportHtml(r[1])}</b><br>Comuna: ${escapeSupportHtml(r[2])}<br>Superficie cartográfica: ${rolesArea(r[5])} ha<br>Avisos SAQ: ${escapeSupportHtml(list)}`)}]]></description><ExtendedData>${fields.map(([k,v])=>`<Data name="${e(k)}"><value>${e(v)}</value></Data>`).join('')}</ExtendedData><MultiGeometry>${r[6].map(polygon).join('')}</MultiGeometry></Placemark>`;
+    }).join('');
+    return `<Folder><name>Roles prediales de las quemas</name>${marks}</Folder>`;
+  }
+  async function burnExportCollectRoles(geojson,onProgress=()=>{}){
+    const m=await rolesManifest(), features=geojson.features||[], groups=new Map(), infoByFeature=new Map(), records=new Map();
+    let done=0,matched=0,missing=0,ambiguous=0;
+    const complete=(feature,i,hits)=>{
+      const info=rolesChoose(hits,feature);infoByFeature.set(feature,info);
+      if(info.selected.length)matched++;else missing++;
+      if(info.ambiguous)ambiguous++;
+      for(const r of info.selected){const id=burnExportRoleId(r);if(!records.has(id))records.set(id,{row:r,notices:new Set()});records.get(id).notices.add(burnExportNotice(feature,i));}
+      onProgress(++done,features.length);
+    };
+    features.forEach((feature,i)=>{
+      const p=feature.geometry?.coordinates;
+      if(feature.geometry?.type!=='Point'||!p||!Number.isFinite(Number(p[0]))||!Number.isFinite(Number(p[1])))return;
+      const key=`${Math.floor(Number(p[0])*m.grid)}_${Math.floor(Number(p[1])*m.grid)}`;
+      if(!m.tiles[key]){complete(feature,i,[]);return;}
+      if(!groups.has(key))groups.set(key,[]);groups.get(key).push({feature,i,p:p.map(Number)});
+    });
+    // Procesar bloques agrupados por ZIP evita descargas y descompresiones repetidas.
+    const keys=[...groups.keys()].sort((a,b)=>m.tiles[a].pack.localeCompare(m.tiles[b].pack)||a.localeCompare(b));
+    for(const key of keys){const rows=await rolesTile(key,m.tiles[key]);for(const {feature,i,p} of groups.get(key))complete(feature,i,rolesHits(rows,p));}
+    return {infoByFeature,records,matched,missing,ambiguous};
+  }
+  function buildBurnKmzKml(geojson, documentName, predial=null) {
     const placemarks = (geojson?.features || []).filter(f => f?.geometry?.type === 'Point').map((feature, idx) => {
       const coords = feature.geometry.coordinates || [];
       if (coords.length < 2 || !Number.isFinite(Number(coords[0])) || !Number.isFinite(Number(coords[1]))) return '';
       const typeInfo = burnNoticeTypeInfo(feature);
       const styleId = typeInfo.key === 'plan' ? 'burnPlan' : (typeInfo.key === 'simple' ? 'burnSimple' : 'burnOther');
       const label = supportFeatureLabel(feature, `Quema avisada ${idx+1}`);
-      const description = burnNoticeGoogleEarthHtml(feature);
-      return `<Placemark><name>${burnKmzXmlEscape(label)}</name><styleUrl>#${styleId}</styleUrl><description><![CDATA[${burnKmzCdata(description)}]]></description><ExtendedData>${burnKmzExtendedData(feature)}</ExtendedData><Point><coordinates>${Number(coords[0]).toFixed(12)},${Number(coords[1]).toFixed(12)},0</coordinates></Point></Placemark>`;
+      const info=predial?.infoByFeature.get(feature);
+      const description = burnNoticeGoogleEarthHtml(feature)+(info?burnExportRoleDescription(info):'');
+      return `<Placemark><name>${burnKmzXmlEscape(label)}</name><styleUrl>#${styleId}</styleUrl><description><![CDATA[${burnKmzCdata(description)}]]></description><ExtendedData>${burnKmzExtendedData(feature)}${info?burnExportRoleData(info):''}</ExtendedData><Point><coordinates>${Number(coords[0]).toFixed(12)},${Number(coords[1]).toFixed(12)},0</coordinates></Point></Placemark>`;
     }).join('');
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -3459,21 +3513,30 @@
       <Style id="burnPlan"><IconStyle><scale>0.72</scale><Icon><href>files/plan_quema.png</href></Icon></IconStyle><LabelStyle><scale>0</scale><color>00ffffff</color></LabelStyle></Style>
       <Style id="burnSimple"><IconStyle><scale>0.72</scale><Icon><href>files/aviso_quema_simple.png</href></Icon></IconStyle><LabelStyle><scale>0</scale><color>00ffffff</color></LabelStyle></Style>
       <Style id="burnOther"><IconStyle><scale>0.72</scale><Icon><href>files/quema_avisada.png</href></Icon></IconStyle><LabelStyle><scale>0</scale><color>00ffffff</color></LabelStyle></Style>
-      <Folder><name>Quemas avisadas · BOLDO–KIÑE</name>${placemarks}</Folder></Document></kml>`;
+      ${predial?burnExportRoleStyle:''}<Folder><name>Quemas avisadas · BOLDO–KIÑE</name>${placemarks}</Folder>${predial?burnExportRoleFolder(predial.records):''}</Document></kml>`;
   }
 
   async function downloadBurnKmz() {
-    const count = currentBurnNoticeGeoJson?.features?.length || 0;
+    if(burnKmzExportBusy)return;
+    const source=currentBurnNoticeGeoJson;
+    const count = source?.features?.length || 0;
     if (!count) {
       setResult('Primero carga una nube de puntos de quemas avisadas.', true);
       return;
     }
+    burnKmzExportBusy=true;
+    const originalLabel=downloadBurnKmzBtn?.textContent;
+    if(downloadBurnKmzBtn){downloadBurnKmzBtn.disabled=true;downloadBurnKmzBtn.textContent='Consultando roles…';}
     try {
       if (typeof JSZip === 'undefined') throw new Error('No está disponible el módulo para crear KMZ.');
       const baseName = String(currentBurnNoticeSourceName || 'QUEMAS_AVISADAS').replace(/\.(kmz|kml)$/i, '').replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]+/g, '_');
       const outputName = `${baseName}_BOLDO_KINE.kmz`;
+      if(downloadBurnKmzHint)downloadBurnKmzHint.textContent=`Consultando roles de ${count} quemas. La primera descarga puede tardar.`;
+      const predial=await burnExportCollectRoles(source,(n,total)=>{if(downloadBurnKmzHint)downloadBurnKmzHint.textContent=`Cruce predial: ${n}/${total} puntos.`;});
+      if(source!==currentBurnNoticeGeoJson)throw new Error('La capa de quemas cambió durante la exportación. Vuelve a descargar el KMZ.');
+      if(downloadBurnKmzBtn)downloadBurnKmzBtn.textContent='Generando KMZ…';
       const zip = new JSZip();
-      zip.file('doc.kml', buildBurnKmzKml(currentBurnNoticeGeoJson, `${baseName} · BOLDO–KIÑE`));
+      zip.file('doc.kml', buildBurnKmzKml(source, `${baseName} · BOLDO–KIÑE`,predial));
       zip.file('files/plan_quema.png', burnKmzDataUriToBytes(BURN_KMZ_ICON_PLAN_B64));
       zip.file('files/aviso_quema_simple.png', burnKmzDataUriToBytes(BURN_KMZ_ICON_SIMPLE_B64));
       zip.file('files/quema_avisada.png', burnKmzDataUriToBytes(BURN_KMZ_ICON_OTHER_B64));
@@ -3486,12 +3549,20 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
-      if (downloadBurnKmzHint) downloadBurnKmzHint.textContent = `KMZ generado: ${outputName} · ${count} puntos.`;
-      setResult(`KMZ para Google Earth generado correctamente (${count} puntos).`);
+      if(downloadBurnKmzBtn)downloadBurnKmzBtn.textContent=originalLabel;
+      burnKmzExportBusy=false;syncBurnKmzDownloadButton();
+      const summary=`${predial.infoByFeature.size} puntos · ${predial.records.size} roles únicos · ${predial.missing} puntos sin coincidencia${predial.ambiguous?' · '+predial.ambiguous+' con múltiples coincidencias':''}`;
+      if (downloadBurnKmzHint) downloadBurnKmzHint.textContent = `KMZ generado: ${summary}.`;
+      setResult(`KMZ para Google Earth generado correctamente: ${summary}.`);
     } catch (err) {
       console.error(err);
-      setResult(err.message || 'No fue posible generar el KMZ.', true);
-    }
+      burnKmzExportBusy=false;
+      if(downloadBurnKmzBtn)downloadBurnKmzBtn.textContent=originalLabel;
+      syncBurnKmzDownloadButton();
+      const message='No se generó el KMZ completo de puntos y roles. '+(err.message||'Error de exportación.');
+      if(downloadBurnKmzHint)downloadBurnKmzHint.textContent=message;
+      setResult(message,true);
+    } finally {burnKmzExportBusy=false;if(downloadBurnKmzBtn){downloadBurnKmzBtn.disabled=!(currentBurnNoticeGeoJson?.features?.length);downloadBurnKmzBtn.textContent=originalLabel;}}
   }
 
   if (downloadBurnKmzBtn) downloadBurnKmzBtn.addEventListener('click', downloadBurnKmz);
