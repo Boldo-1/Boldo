@@ -1320,7 +1320,85 @@
   const map = L.map('map').setView([-35.6751, -71.5430], 5);
   const osm = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { subdomains:'abcd', maxZoom:20, attribution:'&copy; OpenStreetMap &copy; CARTO' }).addTo(map);
   const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom:17, attribution:'Map data: OpenStreetMap, SRTM | Map style: OpenTopoMap' });
-  const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'Tiles &copy; Esri' });
+  // Esri World Imagery: use the highest available tile and overzoom its ancestor if missing.
+  const sat = (() => {
+    const base = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
+    const cache = new Map();
+    let anonymous = true;
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 64;
+    const probeCtx = probe.getContext('2d', {willReadFrequently:true});
+    function missingImage(img) {
+      if (!probeCtx) return false;
+      try {
+        probeCtx.clearRect(0,0,64,64);
+        probeCtx.drawImage(img,0,0,64,64);
+        const pixels = probeCtx.getImageData(0,0,64,64).data;
+        let gray = 0, light = 0;
+        for (let i=0;i<pixels.length;i+=4) {
+          const r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+          if (Math.max(r,g,b)-Math.min(r,g,b)<=4) {
+            if(r>=185 && r<=215) gray++;
+            if(r>220) light++;
+          }
+        }
+        // Esri's gray no-data image may arrive as HTTP 200 despite the blankTile flag.
+        return gray>=0.86*4096 && gray+light>=0.985*4096;
+      } catch (_) { return false; } // CORS: use the server's blankTile=false response instead.
+    }
+    function load(z,x,y) {
+      const key=z+'/'+y+'/'+x;
+      if(cache.has(key)) {const hit=cache.get(key);cache.delete(key);cache.set(key,hit);return hit;}
+      const url=base+key+'?blankTile=false';
+      const result=new Promise(resolve=>{
+        function request(cors, retry) {
+          const img=new Image();
+          if(cors) img.crossOrigin='anonymous';
+          img.onload=()=>{
+            if(!cors) anonymous=false;
+            resolve(img.naturalWidth && img.naturalHeight && !(cors && missingImage(img)) ? img : null);
+          };
+          img.onerror=()=>{ if(retry) request(false,false); else resolve(null); };
+          img.src=url;
+        }
+        request(anonymous,anonymous && z<=16);
+      });
+      cache.set(key,result);
+      if(cache.size>384) cache.delete(cache.keys().next().value);
+      return result;
+    }
+    const SmartEsri = L.GridLayer.extend({
+      createTile(coords,done) {
+        const tile=document.createElement('canvas');
+        const size=this.getTileSize();tile.width=size.x;tile.height=size.y;
+        const ctx=tile.getContext('2d');
+        const z=coords.z,x=coords.x,y=coords.y;
+        let cancelled=false;
+        tile._boldoCancel=()=>{cancelled=true;};
+        (async()=>{
+          for(let level=Math.min(23,z);level>=0;level--) {
+            if(cancelled) return;
+            const factor=2**(z-level);
+            const px=Math.floor(x/factor),py=Math.floor(y/factor);
+            const img=await load(level,px,py);
+            if(cancelled) return;
+            if(!img) continue;
+            const sw=img.naturalWidth/factor,sh=img.naturalHeight/factor;
+            ctx.imageSmoothingEnabled=true;
+            ctx.drawImage(img,(x-px*factor)*sw,(y-py*factor)*sh,sw,sh,0,0,size.x,size.y);
+            tile.dataset.esriNativeZoom=String(level);
+            done(null,tile);return;
+          }
+          if(!cancelled) done(new Error('Esri: imágenes no disponibles'),tile);
+        })().catch(err=>{if(!cancelled)done(err,tile);});
+        return tile;
+      }
+    });
+    const layer=new SmartEsri({maxZoom:23,maxNativeZoom:23,tileSize:256,keepBuffer:2,attribution:'Tiles &copy; Esri, Vantor, Earthstar Geographics, and the GIS User Community'});
+    layer.on('tileunload',e=>{if(e.tile._boldoCancel)e.tile._boldoCancel();});
+    // The cache is session-only; the service remains the sole imagery source.
+    return layer;
+  })();
   const towersLayer = L.layerGroup().addTo(map);
   const basesLayer = L.layerGroup().addTo(map);
   const waterLayer = L.layerGroup();
