@@ -1655,7 +1655,20 @@
     return rows;
   }
   function territoryHtml(t){return `<div class="op-section boldo-territory"><div class="op-section-title"><span class="ico">⚠</span>Condiciones territoriales de atención especial</div>${territoryRows(t).map(r=>`<div class="boldo-territory-row ${r.tone}"><b>${territoryEsc(r.title)}</b><span>${territoryEsc(r.body)}</span></div>`).join('')}<small>Antecedentes para la decisión de despacho. No sustituyen protocolos CONAF.</small></div>`;}
-  function territoryWhatsapp(t){return `⚠️ *CONDICIONES TERRITORIALES DE ATENCIÓN ESPECIAL*\n\n${territoryRows(t).map(r=>`• *${r.title}*${r.body && r.body !== 'Fuente: capa oficial de interfaz CONAF Araucanía 2024 incorporada.' ? '\n  '+r.body : ''}`).join('\n')}`;}
+  function cleanDetectionWhatsapp(text){
+    const cleaned = String(text||'').split('\n').map(line=>line.replace(/\s*·\s*No equivale a ausencia de riesgo\.?/gi,'')).filter(line=>!['Fuente: capa oficial de interfaz CONAF Araucanía 2024 incorporada.','Considerar en la decisión de despacho según protocolos CONAF.','Según la capa regional incorporada.','No equivale a ausencia de riesgo.','No equivale a ausencia de riesgo'].includes(line.trim())).join('\n').trimEnd().replace(/(°)\s*\(calculado desde las coordenadas\)/gi,'$1');
+    if (!cleaned.includes('*DETECCIÓN DE FOCO*')) return cleaned;
+    const lines=cleaned.split('\n');
+    const today=brDateLabel(territoryDay());
+    for(let i=0;i<lines.length-1;i++){
+      if(lines[i].trim()==='• *Botón Rojo: fuera de polígonos publicados*' && lines[i+1].trim()===today){
+        lines[i]=lines[i].replace('publicados*','publicados para hoy*');
+        lines.splice(i+1,1);
+      }
+    }
+    return lines.join('\n');
+  }
+  function territoryWhatsapp(t){return cleanDetectionWhatsapp(`⚠️ *CONDICIONES TERRITORIALES DE ATENCIÓN ESPECIAL*\n\n${territoryRows(t).map(r=>`• *${r.title}*${r.body ? '\n  '+r.body : ''}`).join('\n')}`);} 
 
   const layersControl = L.control.layers(
     { 'Normal': osm, 'Satélite': sat, 'Topográfico': topo },
@@ -1923,7 +1936,7 @@
   };
 
   window.boldoCopyWhatsapp = function(button) {
-    const text = String(window.__boldoWhatsappText || '').split('\n').filter(line => !['Fuente: capa oficial de interfaz CONAF Araucanía 2024 incorporada.','Considerar en la decisión de despacho según protocolos CONAF.'].includes(line.trim())).join('\n').trimEnd();
+    const text = cleanDetectionWhatsapp(window.__boldoWhatsappText);
     const normalLabel = '📲 Copiar para WhatsApp';
     if (!text.trim()) {
       if (button) {
@@ -3893,7 +3906,7 @@
     if (!item) return;
     activeHistoryId = item.id;
     drawHistoryVisuals(item);
-    setResult(String(item.resultHtml || '<strong>Sin resultado guardado.</strong>'));
+    setResult(String(item.resultHtml || '<strong>Sin resultado guardado.</strong>').replace(/(°)\s*\(calculado desde las coordenadas\)/gi,'$1'));
     const outputs = item.outputs || item;
     fillOutputBoxes(outputs);
     if ((!terrainDispatchBox.value || !heliDispatchBox.value || !planeDispatchBox.value) && item) {
@@ -4299,7 +4312,8 @@ ____________________`;
       : '<br><br>No hay aeródromos cargados.';
     const localityHtml = locality ? locality : 'Sin localidad';
     const communeHtml = commune ? commune : 'Sin comuna';
-    const focusOriginHtml = buildKml ? 'Calculado por corte' : 'Buscado directamente por coordenadas';
+    const singleBearing = !buildKml ? extra.singleBearing : null;
+    const focusOriginHtml = buildKml ? 'Calculado por corte' : singleBearing ? 'Coordenadas con un rumbo de detección' : 'Buscado directamente por coordenadas';
     let towerLinesHtml = '';
     let cutSummaryRowsHtml = '';
     let cutWhatsappLines = [];
@@ -4321,6 +4335,14 @@ ____________________`;
       }
     }
 
+    if (singleBearing) {
+      const name = territoryEsc(singleBearing.name);
+      const value = String(Number(singleBearing.bearing))+'°';
+      const bearingSuffix = singleBearing.calculated ? '' : ' (informado)';
+      towerLinesHtml = `Torre ${name} · rumbo ${value}${bearingSuffix}`;
+      cutSummaryRowsHtml = `<div class="op-row"><span class="op-label">Torre</span><span class="op-value left">${name}</span></div><div class="op-row"><span class="op-label">Rumbo</span><span class="op-value left">${value}${bearingSuffix}</span></div>`;
+      cutWhatsappLines = [`📡 *Torre:* ${singleBearing.name}`, `🧭 *Rumbo:* ${value}${bearingSuffix}`];
+    }
     await territorialRefresh;
     const territorial = territorySnapshot(lng,lat);
     const whatsappSummaryLines = [
@@ -4551,7 +4573,7 @@ ____________________`;
       planeDispatch: planeDispatchBox.value
     });
 
-    lastFocus = { lng, lat, latLonDms, nearestWater, nearestAirfield, routeData, sourceLabel };
+    lastFocus = { lng, lat, latLonDms, nearestWater, nearestAirfield, routeData, sourceLabel, singleBearing };
 
     addHistoryEntry({
       id: `${Date.now()}_${Math.random().toString(36).slice(2,8)}`,
@@ -4565,6 +4587,7 @@ ____________________`;
       resultHtml: String(resultHtml || ''),
       territorial,
       operationalWhatsapp: whatsappSummaryText,
+      singleBearing,
       detectionRegion,
       message: String(messageBox.value || ''),
       messageHtml: String(messageBox.value || ''),
@@ -5846,13 +5869,13 @@ ____________________`;
     return null;
   }
 
-  async function analyzeSearchedPoint(lat, lng, label, message){
+  async function analyzeSearchedPoint(lat, lng, label, message, singleBearing=null){
     if (typeof clearVisuals === 'function') clearVisuals();
     if (typeof refreshMarkerStyles === 'function') refreshMarkerStyles();
     const title = label || 'Punto buscado en mapa';
     const msg = message || `Punto buscado en mapa en coordenadas ${typeof latLonDmsSigned === 'function' ? latLonDmsSigned(lat, lng) : `${lat}, ${lng}`}.`;
     if (typeof renderPointAnalysis === 'function') {
-      await renderPointAnalysis(lng, lat, title, false, { message: msg });
+      await renderPointAnalysis(lng, lat, title, false, { message: msg, singleBearing });
     }
   }
 
@@ -12988,6 +13011,9 @@ body.map-first-layout .map-crosshair{opacity:.88 !important;}
 }
 </style>
 
+<style id="boldo-bearing-dialog-style">
+.boldo-bearing-dialog{box-sizing:border-box;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:0;border:1px solid #466a90;border-radius:18px;background:#142236;color:#ecf5ff;box-shadow:0 24px 90px #0009;font:14px system-ui,sans-serif;z-index:2147483647;margin:auto}.boldo-bearing-dialog::backdrop{background:#07101ccc;backdrop-filter:blur(3px)}.boldo-bearing-dialog *{box-sizing:border-box}.boldo-bearing-dialog [hidden]{display:none!important}.bb-head{display:flex;align-items:center;gap:12px;background:linear-gradient(120deg,#1c4168,#102238);padding:17px 20px;border-bottom:1px solid #37516d}.bb-logo{font-size:28px;color:#80c6ff}.bb-head b{font-size:15px;letter-spacing:.09em}.bb-head small{display:block;font-size:10px;letter-spacing:.05em;color:#b5c9dd;margin-top:3px}.bb-main{padding:22px}.bb-kicker{font-size:10px;letter-spacing:.14em;font-weight:800;color:#77c6f8}.boldo-bearing-dialog h2{font-size:23px;margin:8px 0 12px;color:#fff;line-height:1.2}.bb-coords{font-variant-numeric:tabular-nums;color:#bdd6ee;background:#0e1a2b;border-radius:8px;padding:10px 12px;margin:0 0 20px}.bb-question{font-size:16px;font-weight:650;line-height:1.45;margin:0 0 22px}.bb-actions{display:flex;gap:10px;margin-top:16px}.boldo-bearing-dialog button{cursor:pointer;min-height:44px;padding:9px 12px;background:#176bd0;color:white;border:1px solid #4899ee;border-radius:9px;font-weight:750;font-size:13px;flex:1;white-space:normal}.boldo-bearing-dialog .bb-secondary{background:#22364d;border-color:#47627e}.boldo-bearing-dialog button:disabled{opacity:.45;cursor:not-allowed}.boldo-bearing-dialog label{display:block;font-weight:700;margin:14px 0 6px;color:#c3d6e8}.boldo-bearing-dialog input,.boldo-bearing-dialog select{width:100%;height:44px;background:#0d192a;color:#f0f6ff;border:1px solid #46627e;border-radius:8px;padding:8px 10px;font:inherit;color-scheme:dark}.bb-hint{font-size:12px;color:#b6c8dc;line-height:1.45;margin:9px 0}.bb-calc{width:100%;min-height:36px!important}.boldo-bearing-dialog :focus-visible{outline:2px solid #83c6ff;outline-offset:2px}
+</style>
 <script id="v137-search-pin-rebuild">
 (() => {
   function whenReady(fn, tries=0){
@@ -13047,18 +13073,50 @@ body.map-first-layout .map-crosshair{opacity:.88 !important;}
     dock.classList.toggle('show-note', !!text);
   }
 
+  function askSingleBearing(lat,lng){
+    return new Promise(resolve=>{
+      const stations = (typeof towers!=='undefined' && Array.isArray(towers) ? towers : []).filter(t=>t && Number.isFinite(t.lat) && Number.isFinite(t.lng));
+      const modal=document.createElement('dialog');
+      modal.className='boldo-bearing-dialog';
+      modal.setAttribute('aria-labelledby','boldo-bearing-title');
+      modal.innerHTML=`<div class="bb-head"><span class="bb-logo">◉</span><div><b>BOLDO – KIÑE</b><small>SISTEMA DE APOYO OPERACIONAL</small></div></div>
+      <div class="bb-main"><div class="bb-kicker">COORDENADAS CONFIRMADAS</div><h2 id="boldo-bearing-title">Origen de la detección</h2><p class="bb-coords"></p>
+      <div data-bb-question><p class="bb-question">¿Dispone del rumbo de una torre de detección?</p><div class="bb-actions"><button type="button" data-bb-no class="bb-secondary">No</button><button type="button" data-bb-yes>Sí, registrar rumbo</button></div></div>
+      <form data-bb-form hidden><label for="bb-tower">Torre de detección</label><select id="bb-tower" required><option value="">Seleccionar torre…</option></select><label for="bb-bearing">Rumbo (grados)</label><input id="bb-bearing" type="number" min="0" max="359.999999" step="any" inputmode="decimal" placeholder="0 a menos de 360" required><p class="bb-hint" data-bb-hint>Selecciona una torre para ver el rumbo geométrico de referencia.</p><button type="button" class="bb-secondary bb-calc" data-bb-calc disabled>Usar rumbo calculado</button><p class="bb-hint">Puedes ingresar el rumbo informado por la torre. Las coordenadas del foco no se modifican.</p><div class="bb-actions"><button type="button" data-bb-back class="bb-secondary">Volver</button><button type="submit">Confirmar</button></div></form></div>`;
+      const q=sel=>modal.querySelector(sel), form=q('[data-bb-form]'), select=q('#bb-tower'), bearing=q('#bb-bearing'), hint=q('[data-bb-hint]'), calc=q('[data-bb-calc]');
+      q('.bb-coords').textContent=typeof latLonDmsSigned==='function'?latLonDmsSigned(lat,lng):`${lat}, ${lng}`;
+      stations.map((t,i)=>({t,i})).sort((a,b)=>String(a.t.name).localeCompare(String(b.t.name),'es')).forEach(({t,i})=>{const o=document.createElement('option');o.value=String(i);o.textContent=t.name;select.append(o);});
+      let done=false, calculated=false, suggested=null;
+      function finish(value){if(done)return;done=true;try{modal.close();}catch(_){}modal.remove();resolve(value);}
+      modal.addEventListener('cancel',e=>{e.preventDefault();finish(null);});
+      q('[data-bb-no]').onclick=()=>finish(null);
+      q('[data-bb-yes]').onclick=()=>{q('[data-bb-question]').hidden=true;form.hidden=false;select.focus();};
+      q('[data-bb-back]').onclick=()=>{form.hidden=true;q('[data-bb-question]').hidden=false;q('[data-bb-yes]').focus();};
+      if(!stations.length){q('[data-bb-yes]').disabled=true;q('.bb-question').textContent='Las torres aún no están disponibles. Puedes continuar sin rumbo.';}
+      select.addEventListener('change',()=>{bearing.value='';calculated=false;suggested=null;const t=select.value===''?null:stations[Number(select.value)];if(t && !(t.lat===lat&&t.lng===lng)){try{const b=bearingTowerToPoint(t,lng,lat);if(Number.isFinite(b))suggested=Number(b.toFixed(1))%360;}catch(_){}}calc.disabled=suggested===null;hint.textContent=suggested===null?'Ingresa el rumbo informado por la torre.':`Rumbo geométrico de referencia: ${suggested.toFixed(1)}°. Puedes usarlo o ingresar el informado.`;});
+      bearing.addEventListener('input',()=>{calculated=false;});
+      calc.onclick=()=>{if(suggested!==null){bearing.value=suggested.toFixed(1);calculated=true;}};
+      form.addEventListener('submit',e=>{e.preventDefault();const t=select.value===''?null:stations[Number(select.value)];const b=Number(bearing.value);if(!t||bearing.value.trim()===''||!Number.isFinite(b)||b<0||b>=360){form.reportValidity();return;}finish({name:String(t.name),bearing:b,calculated});});
+      (document.fullscreenElement||document.body).append(modal);
+      modal.showModal();q('[data-bb-no]').focus();
+    });
+  }
+  let coordinateFocusBusy=false;
   async function goToCoordFocus(lat, lng){
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || coordinateFocusBusy) return;
+    coordinateFocusBusy=true;
     showSearchNote('');
     try {
-      if (typeof analyzeSearchedPoint === 'function') {
-        const coordText = typeof latLonDmsSigned === 'function' ? latLonDmsSigned(lat, lng) : `${lat}, ${lng}`;
-        await analyzeSearchedPoint(lat, lng, 'Foco buscado por coordenadas', `Foco generado desde coordenadas ${coordText}.`);
-      } else if (typeof renderPointAnalysis === 'function') {
-        await renderPointAnalysis(lng, lat, 'Foco buscado por coordenadas', false, {});
-      }
-    } catch (_) {}
-    try { map.flyTo([lat, lng], Math.max((map.getZoom && map.getZoom()) || 0, 13), { duration:0.9 }); } catch (_) {}
+      const singleBearing=await askSingleBearing(lat,lng);
+      showSearchNote('Generando foco...',true);
+      const label=singleBearing?'Foco por coordenadas con un rumbo':'Foco buscado por coordenadas';
+      const coordText=typeof latLonDmsSigned==='function'?latLonDmsSigned(lat,lng):`${lat}, ${lng}`;
+      const msg=`Foco generado desde coordenadas ${coordText}.`;
+      if (typeof analyzeSearchedPoint === 'function') await analyzeSearchedPoint(lat,lng,label,msg,singleBearing);
+      else if(typeof renderPointAnalysis==='function') await renderPointAnalysis(lng,lat,label,false,{message:msg,singleBearing});
+      try { map.flyTo([lat,lng], Math.max((map.getZoom && map.getZoom()) || 0,13),{duration:0.9}); } catch(_) {}
+    } catch (err) { console.error(err);showSearchNote('No se pudo completar el análisis del foco.'); }
+    finally { coordinateFocusBusy=false; }
   }
 
   function rebuildSearchDock(){
