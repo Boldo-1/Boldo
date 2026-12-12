@@ -2552,7 +2552,7 @@
   }
 
   function clearHighlights() {
-    if (highlightedWater) { highlightedWater.setStyle({ radius:4, weight:2, color:'#1565c0', fillColor:'#1e88e5', fillOpacity:0.95 }); highlightedWater = null; }
+    if (highlightedWater) { highlightedWater.setStyle(goreWaterStyle({isGorePool:highlightedWater.options.isGorePool})); highlightedWater = null; }
     if (highlightedAirfield) { highlightedAirfield.setStyle({ radius:6, weight:2, color:'#b71c1c', fillColor:'#e53935', fillOpacity:0.95 }); highlightedAirfield = null; }
   }
 
@@ -2697,8 +2697,8 @@
   function renderWaterMarkers() {
     waterLayer.clearLayers();
     waterSources.forEach((w) => {
-      const marker = L.circleMarker([w.lat, w.lng], { radius:4, color:'#1565c0', fillColor:'#1e88e5', fillOpacity:0.95, weight:2 }).addTo(waterLayer);
-      marker.bindPopup(`<strong>${w.name}</strong><br>Fuente de agua<br>Latitud/Longitud decimal: ${coordsXYDecimal(w.lng, w.lat)}<br>Latitud/Longitud DMS: ${latLonDmsSigned(w.lat, w.lng)}`);
+      const marker = L.circleMarker([w.lat, w.lng], { ...goreWaterStyle(w), isGorePool:!!w.isGorePool }).addTo(waterLayer);
+      marker.bindPopup(`<strong>${goreWaterEscape(w.name)}</strong><br>Fuente de agua${w.isGorePool ? `<br>Cantidad de piscinas: ${w.poolCount}<br>Fecha registrada: ${goreWaterEscape(w.poolDate||"Sin fecha")}<br>${goreWaterEscape(goreWaterNotice(w))}` : ""}<br>Latitud/Longitud decimal: ${coordsXYDecimal(w.lng, w.lat)}<br>Latitud/Longitud DMS: ${latLonDmsSigned(w.lat, w.lng)}`);
       w.marker = marker;
     });
   }
@@ -2733,6 +2733,28 @@
   function getNearestWaterSource(lng, lat) { return getNearestFeature(lng, lat, waterSources); }
   function getNearestWaterSources(lng, lat, limit=3) { return getNearestFeatures(lng, lat, waterSources, limit); }
   function getNearestAirfield(lng, lat) { return getNearestFeature(lng, lat, airfields); }
+
+  const GORE_POOLS_2026 = [{"name":"Junta de vecinos 31 Las Acequias — Angol (piscina GORE 2026)","lng":-72.73861111,"lat":-37.79527778,"isGorePool":true,"poolCount":1,"poolDate":"07-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Angol","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Lote F-1B — Angol (piscina GORE 2026)","lng":-72.67055556,"lat":-37.81027778,"isGorePool":true,"poolCount":1,"poolDate":"07-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Angol","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Entrada Comunidad Collio — Ercilla (piscina GORE 2026)","lng":-72.38333333,"lat":-38.06777778,"isGorePool":true,"poolCount":1,"poolDate":"09-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Ercilla","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Hijuela La Barraca Lote 2 — Ercilla (piscina GORE 2026)","lng":-72.31777778,"lat":-38.12805556,"isGorePool":true,"poolCount":1,"poolDate":"09-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Ercilla","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Rol 1438-33 — Renaico (piscina GORE 2026)","lng":-72.61972222,"lat":-37.74611111,"isGorePool":true,"poolCount":1,"poolDate":"09-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Renaico","provincia":"Malleco","coordinacion":"Listo"}},{"name":"El recuerdo — Lumaco (piscina GORE 2026)","lng":-72.91416667,"lat":-38.16472222,"isGorePool":true,"poolCount":1,"poolDate":"10-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Lumaco","provincia":"Malleco","coordinacion":"Listo"}},{"name":"La Ballica (rol 402-121) — Lumaco (piscina GORE 2026)","lng":-72.98694444,"lat":-38.20638889,"isGorePool":true,"poolCount":1,"poolDate":"10-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Lumaco","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Escuela San Luis — Victoria (piscina GORE 2026)","lng":-72.40472222,"lat":-38.27944444,"isGorePool":true,"poolCount":1,"poolDate":"10-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Victoria","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Parcela N°32 — Victoria (piscina GORE 2026)","lng":-72.325,"lat":-38.1925,"isGorePool":true,"poolCount":1,"poolDate":"10-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Victoria","provincia":"Malleco","coordinacion":"Listo"}},{"name":"San Antonio (FORMIN) — Collipulli (piscina GORE 2026)","lng":-72.41916667,"lat":-37.94,"isGorePool":true,"poolCount":2,"poolDate":"11-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Collipulli","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Alto Bío Bío — Lonquimay (piscina GORE 2026)","lng":-70.95611111,"lat":-38.62972222,"isGorePool":true,"poolCount":1,"poolDate":"11-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Lonquimay","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Sector Lolonco — Purén (piscina GORE 2026)","lng":-73.05361111,"lat":-38.01972222,"isGorePool":true,"poolCount":1,"poolDate":"11-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Purén","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Nahuelco (rol 248-8) — Purén (piscina GORE 2026)","lng":-73.07472222,"lat":-38.04138889,"isGorePool":true,"poolCount":1,"poolDate":"11-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Purén","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Sector Temulemu — Traiguén (piscina GORE 2026)","lng":-72.81638889,"lat":-38.28833333,"isGorePool":true,"poolCount":1,"poolDate":"12-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Traiguén","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Cruce La Providencia — Traiguén (piscina GORE 2026)","lng":-72.64555556,"lat":-38.26444444,"isGorePool":true,"poolCount":1,"poolDate":"12-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Traiguén","provincia":"Malleco","coordinacion":"Listo"}},{"name":"Triangulo Los SAUCES (rol 130-204) — Los Sauces (piscina GORE 2026)","lng":-72.83027778,"lat":-37.99,"isGorePool":true,"poolCount":2,"poolDate":"14-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Los Sauces","provincia":"Malleco","coordinacion":"Listo"}},{"name":"2° Compañía de Bomberos — Perquenco (piscina GORE 2026)","lng":-72.58138889,"lat":-38.45333333,"isGorePool":true,"poolCount":1,"poolDate":"03-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Perquenco","provincia":"Cautín","coordinacion":"Listo"}},{"name":"El Roble — Perquenco (piscina GORE 2026)","lng":-72.32944444,"lat":-38.43777778,"isGorePool":true,"poolCount":1,"poolDate":"03-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Perquenco","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Pelahuenco (rol 821-39) — Galvarino (piscina GORE 2026)","lng":-72.78444444,"lat":-38.40833333,"isGorePool":true,"poolCount":2,"poolDate":"04-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Galvarino","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Escuela Pichirayen — Cholchol (piscina GORE 2026)","lng":-72.90333333,"lat":-38.52722222,"isGorePool":true,"poolCount":1,"poolDate":"07-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Cholchol","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Escuela Los Avellanos — Cholchol (piscina GORE 2026)","lng":-72.95472222,"lat":-38.60611111,"isGorePool":true,"poolCount":1,"poolDate":"07-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Cholchol","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Estadio Salinas — Gorbea (piscina GORE 2026)","lng":-72.69166667,"lat":-39.09583333,"isGorePool":true,"poolCount":1,"poolDate":"09-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Gorbea","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Sector Coihueco — Lautaro (piscina GORE 2026)","lng":-72.57861111,"lat":-38.49972222,"isGorePool":true,"poolCount":1,"poolDate":"09-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Lautaro","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Comunidad Juan Quintrileo 2 — Lautaro (piscina GORE 2026)","lng":-72.49666667,"lat":-38.61638889,"isGorePool":true,"poolCount":1,"poolDate":"09-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Lautaro","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Estadio El Manzano — Carahue (piscina GORE 2026)","lng":-73.14944444,"lat":-38.59805556,"isGorePool":true,"poolCount":1,"poolDate":"10-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Carahue","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Cancha Pancul — Carahue (piscina GORE 2026)","lng":-73.09416667,"lat":-38.74444444,"isGorePool":true,"poolCount":1,"poolDate":"10-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Carahue","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Comunidad Antonio Lepin km 7 — Freire (piscina GORE 2026)","lng":-72.71888889,"lat":-38.98055556,"isGorePool":true,"poolCount":1,"poolDate":"10-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Freire","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Hijuela N°20 — Nueva Imperial (piscina GORE 2026)","lng":-72.94444444,"lat":-38.85222222,"isGorePool":true,"poolCount":1,"poolDate":"11-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Nueva Imperial","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Hijuela N°2 — Nueva Imperial (piscina GORE 2026)","lng":-72.95222222,"lat":-38.83305556,"isGorePool":true,"poolCount":1,"poolDate":"11-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Nueva Imperial","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Parcela Municipal — Pitrufquén (piscina GORE 2026)","lng":-72.61527778,"lat":-39.00944444,"isGorePool":true,"poolCount":2,"poolDate":"11-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Pitrufquén","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Cerro Mariposa — Temuco (piscina GORE 2026)","lng":-72.57027778,"lat":-38.70305556,"isGorePool":true,"poolCount":1,"poolDate":"12-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Temuco","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Quinta Elvira (rol 3201-16) — Temuco (piscina GORE 2026)","lng":-72.6,"lat":-38.71805556,"isGorePool":true,"poolCount":1,"poolDate":"12-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Temuco","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Sector Queupue — Teodoro Schmidt (piscina GORE 2026)","lng":-72.88777778,"lat":-38.90444444,"isGorePool":true,"poolCount":1,"poolDate":"14-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Teodoro Schmidt","provincia":"Cautín","coordinacion":"Listo"}},{"name":"Hijuela N°9 — Padre Las Casas (piscina GORE 2026)","lng":-72.59111111,"lat":-38.82361111,"isGorePool":true,"poolCount":1,"poolDate":"15-12-2026","properties":{"source":"Piscinas priorizadas · La Araucanía · 12-12-2026","tipo":"piscina GORE 2026","comuna":"Padre Las Casas","provincia":"Cautín","coordinacion":"Listo"}}];
+  function goreWaterEscape(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function goreWaterNotice(w) {
+    if (!w?.isGorePool) return '';
+    const p = String(w.poolDate || '').split('-');
+    const date = p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : '';
+    const today = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const d = Object.fromEntries(today.map(x=>[x.type,x.value]));
+    const now = `${d.year}-${d.month}-${d.day}`;
+    return date && date > now ? `Fecha registrada futura: ${w.poolDate}. Confirmar instalación y disponibilidad.` : 'Confirmar disponibilidad de agua y condiciones de carga.';
+  }
+  function goreWaterStyle(w) {
+    return w?.isGorePool ? { radius:6, color:'#075985', fillColor:'#22d3ee', fillOpacity:0.95, weight:2 } : { radius:4, color:'#1565c0', fillColor:'#1e88e5', fillOpacity:0.95, weight:2 };
+  }
+  function mergeGoreWaterSources(existing) {
+    // Do not average or merge nearby but distinct pools with conventional sources.
+    const regular = existing.filter(w => !GORE_POOLS_2026.some(p => Math.abs(p.lat-w.lat)<1e-7 && Math.abs(p.lng-w.lng)<1e-7));
+    return [...regular,...GORE_POOLS_2026.map(p=>({...p,properties:{...p.properties}}))];
+  }
 
   function dedupeWaterSourcesByDistance(features, thresholdMeters=100) {
     if (!Array.isArray(features) || !features.length) return [];
@@ -2783,7 +2805,7 @@
       });
       const marker = L.marker([w.lat, w.lng], { icon }).addTo(selectedWaterLayer);
       const cycleMinutes = Number.isFinite(w.distanceKm) ? ((((2 * w.distanceKm) / helicopterSpeedKmh) * 60) + 1) : null;
-      marker.bindPopup(`<strong>${tag}</strong><br><strong>Coordenadas:</strong> ${latLonDmsSigned(w.lat, w.lng)}<br><strong>Distancia:</strong> ${w.distanceKm.toFixed(2)} km<br><strong>Frecuencia entre lanzamientos:</strong> ${cycleMinutes != null ? cycleMinutes.toFixed(1) : 's/d'} min`);
+      marker.bindPopup(`<strong>${tag}${w.isGorePool ? " · "+goreWaterEscape(w.name) : ""}</strong>${w.isGorePool ? "<br>"+goreWaterEscape(goreWaterNotice(w)) : ""}<br><strong>Coordenadas:</strong> ${latLonDmsSigned(w.lat, w.lng)}<br><strong>Distancia:</strong> ${w.distanceKm.toFixed(2)} km<br><strong>Frecuencia entre lanzamientos:</strong> ${cycleMinutes != null ? cycleMinutes.toFixed(1) : 's/d'} min`);
     });
   }
   function normalizeLocalityName(props, fallback = 'Localidad sin nombre') {
@@ -3754,6 +3776,7 @@
         const p = item.feature.properties || {};
         return { name: p.name || p.Name || p.NAME || `Agua ${idx+1}`, lng, lat, properties:p };
       }), 100);
+      waterSources = mergeGoreWaterSources(waterSources);
       airfields = getPointFeatures(airfieldsGeo).map((item, idx) => {
         const [lng, lat] = item.feature.geometry.coordinates;
         const p = item.feature.properties || {};
@@ -3880,7 +3903,7 @@
     }
     if (item.visual?.nearestWater) {
       const m = L.circleMarker([item.visual.nearestWater.lat, item.visual.nearestWater.lng], { radius:8, color:'#0277bd', fillColor:'#29b6f6', fillOpacity:0.95, weight:2 }).addTo(historyLayer);
-      m.bindPopup(`Fuente de agua más cercana<br>${latLonDmsSigned(item.visual.nearestWater.lat, item.visual.nearestWater.lng)}`);
+      m.bindPopup(`Fuente de agua más cercana${item.visual.nearestWater.name?.includes("(piscina GORE 2026)") ? "<br>"+goreWaterEscape(item.visual.nearestWater.name) : ""}<br>${latLonDmsSigned(item.visual.nearestWater.lat, item.visual.nearestWater.lng)}`);
     }
     if (item.visual?.nearestAirfield) {
       const m = L.circleMarker([item.visual.nearestAirfield.lat, item.visual.nearestAirfield.lng], { radius:8, color:'#8e0000', fillColor:'#d32f2f', fillOpacity:0.95, weight:2 }).addTo(historyLayer);
@@ -4145,7 +4168,7 @@ Dirección del viento: ${windDir}${stationBlock}`;
       .slice().sort((a,b) => a.distanceKm - b.distanceKm).slice(0,3);
     const nums = ['1️⃣','2️⃣','3️⃣'];
     const waterText = ordered.length ? ordered.map((w,i) =>
-      `${nums[i]} *${w.name || 'Fuente de agua ' + (i+1)}*\n• 📏 Distancia: ${w.distanceKm.toFixed(2)} km\n• 📍 Coordenadas: ${w.coords || latLonDmsSigned(w.lat,w.lng)}`
+      `${nums[i]} *${w.name || 'Fuente de agua ' + (i+1)}*\n• 📏 Distancia: ${w.distanceKm.toFixed(2)} km\n• 📍 Coordenadas: ${w.coords || latLonDmsSigned(w.lat,w.lng)}${w.isGorePool ? "\n• ⚠️ "+(w.poolNotice || goreWaterNotice(w)) : ""}`
     ).join('\n\n') : 'No hay fuentes de agua disponibles en la base cargada.';
     return `🏘️ *ELEMENTOS EXPUESTOS EN UN RADIO DE 5 KM*\n\nEn un radio de 5 km a la redonda de las coordenadas estimadas, según las capas disponibles, se registran:\n\n• 🏠 Casas: ${count('buildings')}\n• 🏫 Establecimientos educacionales: ${count('education')}\n• 🏥 Establecimientos de salud: ${count('health')}\n\n💦 *FUENTES DE AGUA MÁS CERCANAS*\nDistancias en línea recta respecto al foco.\n\n${waterText}`;
   }
@@ -4167,9 +4190,9 @@ Dirección del viento: ${windDir}${stationBlock}`;
 
     const waterLines = [0,1,2].map((idx) => {
       const item = waterSources[idx];
-      const label = `Fuente de agua más cercana ${idx + 1}:`;
+      const label = `Fuente de agua más cercana ${idx + 1}${item?.isGorePool ? " — "+item.name : ""}:`;
       return `${label}
-${item ? item.coords : 'No disponible'}`;
+${item ? item.coords : 'No disponible'}${item?.isGorePool ? '\n'+(item.poolNotice||goreWaterNotice(item)) : ''}`;
     }).join('\n\n');
 
     heliDispatchBox.value = `${greeting}.
@@ -4293,6 +4316,9 @@ ____________________`;
       return {
         tag: `Fuente de agua ${idx + 1}`,
         name: w.name,
+        isGorePool: !!w.isGorePool,
+        poolDate: w.poolDate || "",
+        poolNotice: goreWaterNotice(w),
         coords: latLonDmsSigned(w.lat, w.lng),
         distance: `${w.distanceKm.toFixed(2)} km`,
         cycle: `${cycleMin.toFixed(1)} min`,
@@ -4305,7 +4331,7 @@ ____________________`;
     if (buildKml) renderSelectedWaterSources(nearestWaters, lat, lng, helicopterSpeedKmh);
 
     const waterHtml = nearestWaters.length
-      ? `<br><br>${topWaterLines.map((item, idx) => `<strong>${idx === 0 ? 'Coordenadas fuente de agua más cercana' : item.tag}:</strong> ${item.coords}<br><strong>${idx === 0 ? 'Distancia agua-foco' : 'Distancia'}:</strong> ${item.distance}<br><strong>${idx === 0 ? 'Tiempo aproximado entre lanzamientos de helicóptero' : 'Tiempo aproximado entre lanzamientos'}:</strong> ${item.cycle}`).join('<br><br>')}`
+      ? `<br><br>${topWaterLines.map((item, idx) => `<strong>${idx === 0 ? 'Coordenadas fuente de agua más cercana' : item.tag}:</strong> ${item.coords}${item.isGorePool ? '<br>'+goreWaterEscape(item.name)+'<br>'+goreWaterEscape(item.poolNotice) : ''}<br><strong>${idx === 0 ? 'Distancia agua-foco' : 'Distancia'}:</strong> ${item.distance}<br><strong>${idx === 0 ? 'Tiempo aproximado entre lanzamientos de helicóptero' : 'Tiempo aproximado entre lanzamientos'}:</strong> ${item.cycle}`).join('<br><br>')}`
       : '<br><br>No hay fuentes de agua cargadas.';
     const airfieldHtml = nearestAirfield
       ? `<br><br><strong>Aeródromo más cercano:</strong> ${nearestAirfield.name}<br><strong>Coordenadas aeródromo:</strong> ${latLonDmsSigned(nearestAirfield.lat, nearestAirfield.lng)}<br><strong>Distancia aeródromo-foco:</strong> ${nearestAirfield.distanceKm.toFixed(2)} km<br><strong>Tiempo de frecuencia de lanzamientos:</strong> ${airTractorCycleMin.toFixed(1)} min`
@@ -4359,7 +4385,9 @@ ____________________`;
     }
     const detectionRegion = detectionRegionAt(lat,lng);
     detectionRegionInsert(whatsappSummaryLines,detectionRegion);
-    const whatsappSummaryText = whatsappSummaryLines.join('\n')+'\n\n'+territoryWhatsapp(territorial);
+    const goreSelected = topWaterLines.filter(w=>w.isGorePool);
+    const goreSummary = goreSelected.length ? '\n\n💧 *PISCINAS GORE 2026 ENTRE LAS 3 FUENTES DE AGUA MÁS CERCANAS*\n'+goreSelected.map(w=>`• ${w.tag}: ${w.name} · ${w.distance}\n  ${w.coords}\n  ${w.poolNotice}`).join('\n') : '';
+    const whatsappSummaryText = whatsappSummaryLines.join('\n')+'\n\n'+territoryWhatsapp(territorial)+goreSummary;
     window.__boldoWhatsappText = whatsappSummaryText;
 
     const titleLine = buildKml ? 'Foco estimado por corte' : sourceLabel;
@@ -4375,7 +4403,7 @@ ____________________`;
       : 'Brigada más cercana por camino: No disponible';
 
     const waterBlock = nearestWaters.length
-      ? topWaterLines.map((item, idx) => `${idx === 0 ? 'Coordenadas fuente de agua más cercana' : item.tag}: ${item.coords}<br>${idx === 0 ? 'Distancia agua-foco' : 'Distancia'}: ${item.distance}<br>${idx === 0 ? 'Tiempo aproximado entre lanzamientos de helicóptero' : 'Tiempo aproximado entre lanzamientos'}: ${item.cycle}`).join('<br><br>')
+      ? topWaterLines.map((item, idx) => `${idx === 0 ? 'Coordenadas fuente de agua más cercana' : item.tag}: ${item.coords}${item.isGorePool ? '<br>'+goreWaterEscape(item.name)+'<br>'+goreWaterEscape(item.poolNotice) : ''}<br>${idx === 0 ? 'Distancia agua-foco' : 'Distancia'}: ${item.distance}<br>${idx === 0 ? 'Tiempo aproximado entre lanzamientos de helicóptero' : 'Tiempo aproximado entre lanzamientos'}: ${item.cycle}`).join('<br><br>')
       : 'Coordenadas fuente de agua más cercana: No disponible';
 
     const airfieldBlock = nearestAirfield
@@ -4425,7 +4453,7 @@ ____________________`;
       : `<div class="op-keyvals"><div class="op-row"><span class="op-value left">Recursos no disponibles.</span></div></div>`;
 
     const watersCardsHtml = nearestWaters.length
-      ? `<div class="op-water-grid">${topWaterLines.map((item, idx) => `<div class="op-water-card"><div class="top"><span class="tag">F${idx + 1} · Fuente de agua ${idx + 1}</span><span class="badge">${item.distance}</span></div><div class="op-keyvals"><div class="op-row"><span class="op-label">Coordenadas</span><span class="op-value">${item.coords}</span></div><div class="op-row"><span class="op-label">Frecuencia</span><span class="op-value">${item.cycle}</span></div></div></div>`).join('')}</div>`
+      ? `<div class="op-water-grid">${topWaterLines.map((item, idx) => `<div class="op-water-card"><div class="top"><span class="tag">F${idx + 1} · Fuente de agua ${idx + 1}</span><span class="badge">${item.distance}</span></div><div class="op-keyvals">${item.isGorePool ? `<div class="op-row"><span class="op-value left">${goreWaterEscape(item.name)}</span></div><div class="op-row"><span class="op-label">Disponibilidad</span><span class="op-value left">${goreWaterEscape(item.poolNotice)}</span></div>` : ""}<div class="op-row"><span class="op-label">Coordenadas</span><span class="op-value">${item.coords}</span></div><div class="op-row"><span class="op-label">Frecuencia</span><span class="op-value">${item.cycle}</span></div></div></div>`).join('')}</div>`
       : '<div class="op-keyvals"><div class="op-row"><span class="op-value left">No hay fuentes de agua cargadas.</span></div></div>';
 
     const airfieldCardHtml = nearestAirfield
@@ -4528,7 +4556,8 @@ ____________________`;
   </Point>
 </Placemark>`;
       const waterPlacemarks = nearestWaters.map((w, idx) => `<Placemark>
-  <name>Fuente de agua ${idx + 1}</name>
+  <name>Fuente de agua ${idx + 1}${w.isGorePool ? " — "+goreWaterEscape(w.name) : ""}</name>
+  ${w.isGorePool ? `<description>${goreWaterEscape(goreWaterNotice(w))}</description>` : ""}
   <Point>
     <coordinates>${w.lng.toFixed(6)},${w.lat.toFixed(6)},0</coordinates>
   </Point>
